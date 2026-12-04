@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "0 0 * * *" # 08:00 Asia/Shanghai (UTC+8)
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: write
