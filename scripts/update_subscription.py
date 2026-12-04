@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch public proxy share links from both Free Air pages and publish Base64 safely."""
+"""Fetch public proxy share links from both Free Air node sections and publish Base64 safely."""
 from __future__ import annotations
 
 import base64
@@ -16,15 +16,15 @@ SOURCE_URLS = (
 OUTPUT = Path("subscribe.txt")
 SCHEMES = (
     "vmess", "vless", "trojan", "ss", "ssr", "hysteria", "hysteria2",
-    "hy2", "tuic", "anytls", "socks", "socks5", "http", "https",
-    "wireguard", "wg", "snell", "mieru", "juicity",
+    "hy2", "tuic", "anytls", "socks", "socks5", "wireguard", "wg",
+    "snell", "mieru", "juicity",
 )
 LINK_RE = re.compile(
     r"(?i)(?<![a-z0-9+.-])(?:" + "|".join(re.escape(s) for s in SCHEMES)
     + r")://[^\s\"'<>\u3000]+"
 )
 CF_EMAIL_RE = re.compile(
-    r'<a\b[^>]*data-cfemail=["\']([0-9a-fA-F]+)["\'][^>]*>.*?</a>',
+    r'<([a-z][a-z0-9]*)\b[^>]*data-cfemail=["\']([0-9a-fA-F]+)["\'][^>]*>.*?</\1>',
     re.IGNORECASE | re.DOTALL,
 )
 TAG_RE = re.compile(r"<[^>]*>")
@@ -32,7 +32,6 @@ TRAILING = "）)]}，。；、,.;" + chr(96)
 
 
 def decode_cf_email(encoded: str) -> str:
-    """Decode Cloudflare's data-cfemail value."""
     try:
         data = bytes.fromhex(encoded)
         key = data[0]
@@ -43,26 +42,35 @@ def decode_cf_email(encoded: str) -> str:
 
 def extract_page_text(raw: bytes) -> str:
     page = raw.decode("utf-8", errors="replace")
-    # Cloudflare may split a share URI around a protected e-mail anchor.
-    page = CF_EMAIL_RE.sub(lambda m: decode_cf_email(m.group(1)), page)
+    # Decode Cloudflare-protected email anchors/spans before stripping markup.
+    page = CF_EMAIL_RE.sub(lambda m: decode_cf_email(m.group(2)), page)
     page = html.unescape(page)
-    # Remove markup after decoding protected anchor contents.
-    page = TAG_RE.sub("", page)
-    return html.unescape(page)
+    return html.unescape(TAG_RE.sub("", page))
+
+
+def extract_node_section(page: str, url: str) -> str:
+    start = page.find("免费节点")
+    if start < 0:
+        raise RuntimeError(f"node-section marker missing on {url}")
+    end = page.find("客户端下载", start)
+    if end < 0:
+        raise RuntimeError(f"end-of-node-section marker missing on {url}")
+    return page[start:end]
 
 
 def fetch(url: str) -> str:
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "Mozilla/5.0 (compatible; v2sub-updater/2.0)",
+            "User-Agent": "Mozilla/5.0 (compatible; v2sub-updater/2.1)",
             "Accept": "text/html,application/xhtml+xml",
         },
     )
     with urllib.request.urlopen(request, timeout=40) as response:
         if response.status != 200:
             raise RuntimeError(f"{url} returned HTTP {response.status}")
-        return extract_page_text(response.read())
+        page = extract_page_text(response.read())
+    return extract_node_section(page, url)
 
 
 def main() -> int:
@@ -70,17 +78,17 @@ def main() -> int:
     seen: set[str] = set()
     counts: dict[str, int] = {}
 
-    # Require both sources to load successfully; never publish a partial fetch.
+    # Require both sources and both node sections to load; never publish partial data.
     try:
         pages = [(url, fetch(url)) for url in SOURCE_URLS]
     except Exception as exc:
-        print(f"ERROR: cannot fetch all sources: {exc}; keeping previous subscription.",
+        print(f"ERROR: cannot fetch all node sources: {exc}; keeping previous subscription.",
               file=sys.stderr)
         return 1
 
-    for source_url, page in pages:
+    for source_url, node_text in pages:
         source_count = 0
-        for match in LINK_RE.finditer(page):
+        for match in LINK_RE.finditer(node_text):
             link = match.group(0).rstrip(TRAILING)
             scheme = link.split("://", 1)[0].lower()
             if any(marker in link.lower() for marker in ("[email", "***", "xxxxx")):
@@ -92,7 +100,7 @@ def main() -> int:
                 all_links.append(link)
                 counts[scheme] = counts.get(scheme, 0) + 1
                 source_count += 1
-        print(f"{source_url}: found {source_count} new links")
+        print(f"{source_url}: found {source_count} new node links")
 
     if not all_links:
         print("ERROR: no usable share links found; keeping previous subscription.",
