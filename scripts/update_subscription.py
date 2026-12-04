@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-SOURCE_URL = "https://alvin9999.com/v2ray免费账号/"
+SOURCE_URL = "https://alvin9999.com/v2ray%E5%85%8D%E8%B4%B9%E8%B4%A6%E5%8F%B7/"
 OUTPUT = Path("subscribe.txt")
 SCHEMES = ("vmess", "vless", "trojan", "ss", "ssr", "hysteria2", "hy2", "tuic", "anytls")
 LINK_RE = re.compile(
