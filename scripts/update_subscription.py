@@ -49,7 +49,7 @@ def extract_page_text(raw: bytes) -> str:
 
 
 def extract_node_section(page: str, url: str) -> str:
-    start = page.find("免费节点")
+    start = page.rfind("免费节点")
     if start < 0:
         raise RuntimeError(f"node-section marker missing on {url}")
     end = page.find("客户端下载", start)
